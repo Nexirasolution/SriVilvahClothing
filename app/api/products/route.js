@@ -10,11 +10,14 @@ import { generateSku } from '@/lib/sku';
 
 // GET /api/products?category=slug&size=M&minPrice=0&maxPrice=2000&sort=newest&page=1&limit=20&flag=bestseller
 // Pass limit=all to skip pagination entirely and return every matching product.
-export async function GET(req) {
+// Pass includeInactive=1 (ADMIN ONLY) to also return deactivated products.
+// The admin order pages need this so old orders can still be matched
+// to their products.
+async function listProducts(req, { includeInactive = false } = {}) {
   try {
     await dbConnect();
     const { searchParams } = new URL(req.url);
-    const query = { isActive: true };
+    const query = includeInactive ? {} : { isActive: true };
 
     const categorySlug = searchParams.get('category');
     if (categorySlug) {
@@ -89,13 +92,13 @@ export async function GET(req) {
     const limitParam = searchParams.get('limit');
     const fetchAll = limitParam === 'all';
     const page = Number(searchParams.get('page') || 1);
-    const limit = Number(limitParam || 24);
+    const limit = fetchAll ? 0 : Number(limitParam || 24);
 
-    // Added `sizeChart` so any storefront view built off this list (e.g. a
-    // quick-view modal) can resolve the same product -> category size-chart
-    // fallback used on the full product detail page.
+    // `sizeChart` is included so any storefront view built off this list
+    // (e.g. a quick-view modal) can resolve the product -> category
+    // size-chart fallback used on the full product detail page.
     let productsQuery = Product.find(query)
-      .populate('category', 'name slug type sizeChart')
+      .populate('category', 'name slug type sizeChart parent')
       .sort(sortMap[sort] || sortMap.newest);
 
     if (!fetchAll) {
@@ -117,6 +120,21 @@ export async function GET(req) {
     console.error('GET /api/products error:', err);
     return NextResponse.json({ error: err.message || 'Failed to fetch products' }, { status: 500 });
   }
+}
+
+// Admin-only variant: same listing, but includes inactive products.
+const adminListProducts = requireAdmin(async (req) =>
+  listProducts(req, { includeInactive: true })
+);
+
+export async function GET(req, ctx) {
+  const { searchParams } = new URL(req.url);
+  if (searchParams.get('includeInactive') === '1') {
+    // requireAdmin rejects non-admins, so the public can never see
+    // inactive products by adding this param.
+    return adminListProducts(req, ctx);
+  }
+  return listProducts(req);
 }
 
 export const POST = requireAdmin(async (req) => {
