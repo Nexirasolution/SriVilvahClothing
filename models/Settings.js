@@ -63,6 +63,11 @@ const SettingsSchema = new mongoose.Schema(
       }
     ],
 
+    // Store-wide GST rate (%). Added on top of the product price for every
+    // product whose gstType is 'default'. Products can override it with their
+    // own rate ('custom') or be exempt ('none'). 0 = no GST by default.
+    defaultGstRate: { type: Number, default: 0, min: 0, max: 100 },
+
     seoTitle: { type: String },
     seoDescription: { type: String }
   },

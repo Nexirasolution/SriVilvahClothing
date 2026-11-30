@@ -63,11 +63,13 @@ export default function CheckoutPage() {
   const [freeShippingAbove, setFreeShippingAbove] = useState(null);
   const [shippingLoading, setShippingLoading] = useState(false);
 
-  const discountedSubtotal = subtotal - discount;
-  const total = shipping !== null ? Math.round(discountedSubtotal + shipping) : null;
+  // GST — computed by the server (per-product rate: default / custom / none).
+  const [gstAmount, setGstAmount] = useState(0);
+  const [gstLines, setGstLines] = useState([]); // index-aligned with `items`
 
-  // Total piece count across the cart — sent as a fallback; the server
-  // normally computes weight from each product's own weight (grams).
+  const discountedSubtotal = subtotal - discount;
+  const total = shipping !== null ? Math.round(discountedSubtotal + gstAmount + shipping) : null;
+
   const totalQty = items.reduce((sum, i) => sum + (i.qty || 0), 0);
 
   const fetchShipping = useCallback(async () => {
@@ -78,15 +80,18 @@ export default function CheckoutPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           subtotal: discountedSubtotal,
+          discount,
           totalQty,
-          // State selects the admin's state-wise shipping rate.
           state: form.state,
-          // The server looks up each product's weight from these lines.
+          // The server looks up weight, price and GST rate from these lines.
           items: items.map((i) => ({
             productId: i.productId,
+            variantId: i.variantId,
             qty: i.qty,
             isCombo: i.isCombo || false,
-            comboId: i.comboId
+            comboId: i.comboId,
+            pantOption: i.pantOption,
+            shawlOption: i.shawlOption
           }))
         })
       });
@@ -94,6 +99,8 @@ export default function CheckoutPage() {
       if (res.ok) {
         setShipping(data.shippingCost);
         setFreeShippingAbove(data.freeShippingAbove);
+        setGstAmount(Number(data.gstAmount) || 0);
+        setGstLines(Array.isArray(data.gstLines) ? data.gstLines : []);
       } else {
         toast.error(data.error || 'Could not calculate shipping');
       }
@@ -102,7 +109,7 @@ export default function CheckoutPage() {
     } finally {
       setShippingLoading(false);
     }
-  }, [discountedSubtotal, totalQty, items, form.state]);
+  }, [discountedSubtotal, discount, totalQty, items, form.state]);
 
   useEffect(() => { fetchShipping(); }, [fetchShipping]);
 
@@ -133,6 +140,8 @@ export default function CheckoutPage() {
             size: i.size,
             qty: i.qty,
             name: i.name,
+            pantOption: i.pantOption,
+            shawlOption: i.shawlOption,
           })),
         }),
       });
@@ -187,6 +196,8 @@ export default function CheckoutPage() {
       size: i.size,
       sleeveType: i.sleeveType || '',
       zipType: i.zipType || '',
+      pantOption: i.pantOption,
+      shawlOption: i.shawlOption,
       qty: i.qty,
       isCombo: i.isCombo || false,
       comboId: i.comboId
@@ -194,9 +205,7 @@ export default function CheckoutPage() {
 
     try {
       if (paymentMethod === 'razorpay') {
-        // Server recomputes the total from orderItems and stashes the order
-        // payload so the webhook can create the order even if this tab
-        // closes before the handler below runs.
+        // Server recomputes the total (items + GST + shipping) from orderItems.
         // `expectedTotal` is only a safety check: if the server's total
         // differs from what the customer saw, the server answers 409 and
         // the Razorpay popup never opens with a wrong amount.
@@ -250,8 +259,6 @@ export default function CheckoutPage() {
               clearCart();
               router.push(`/order-success/${finalData.order._id}`);
             } else {
-              // Payment already succeeded on Razorpay's side regardless —
-              // the webhook will still create the order in the background.
               toast.error(
                 `Payment received — confirming your order. If it doesn't appear shortly, contact support with payment ID ${response.razorpay_payment_id}.`,
                 { duration: 8000 }
@@ -289,13 +296,18 @@ export default function CheckoutPage() {
 
   const placeOrderDisabled = submitting || shippingLoading || checkingStock || shipping === null;
 
-  // Only show the "add ₹X more for free shipping" banner when a free-shipping
-  // threshold is actually configured (> 0) and the customer hasn't reached it.
   const amountToFreeShipping =
     freeShippingAbove !== null && freeShippingAbove > 0
       ? freeShippingAbove - discountedSubtotal
       : 0;
   const showFreeShippingBanner = shipping !== null && shipping > 0 && amountToFreeShipping > 0;
+
+  // "GST 5%" / "No GST" label for one summary line.
+  function gstLabel(idx) {
+    const line = gstLines[idx];
+    if (!line) return null;
+    return line.gstRate > 0 ? `GST ${Number(line.gstRate)}%` : 'No GST';
+  }
 
   return (
     <div className="max-w-5xl mx-auto px-5 sm:px-8 py-8 sm:py-14" style={{ background: PAPER }}>
@@ -377,8 +389,13 @@ export default function CheckoutPage() {
           <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
             {items.map((i, idx) => (
               <div key={idx} className="flex justify-between text-sm py-1 gap-2" style={{ color: INK_SOFT }}>
-                <span className="truncate">
-                  {i.name} ({[i.color, i.size, i.sleeveType, i.zipType].filter(Boolean).join('/')}) ×{i.qty}
+                <span className="min-w-0">
+                  <span className="block truncate">
+                    {i.name} ({[i.color, i.size, i.sleeveType, i.zipType].filter(Boolean).join('/')}) ×{i.qty}
+                  </span>
+                  {gstLabel(idx) && (
+                    <span className="block text-[11px]" style={{ color: INK_SOFT }}>{gstLabel(idx)} (extra)</span>
+                  )}
                 </span>
                 <span className="shrink-0" style={{ color: INK }}>{formatINR(i.price * i.qty)}</span>
               </div>
@@ -415,6 +432,17 @@ export default function CheckoutPage() {
                 <span>−{formatINR(discount)}</span>
               </div>
             )}
+            <div className="flex justify-between" style={{ color: INK_SOFT }}>
+              <span>GST</span>
+              <span>
+                {shippingLoading
+                  ? <span style={{ opacity: 0.6 }}>Calculating…</span>
+                  : gstAmount > 0
+                    ? formatINR(gstAmount)
+                    : <span style={{ color: INK_SOFT }}>{shipping !== null ? '₹0' : '—'}</span>
+                }
+              </span>
+            </div>
             <div className="flex justify-between" style={{ color: INK_SOFT }}>
               <span>Shipping</span>
               <span>
@@ -470,7 +498,7 @@ export default function CheckoutPage() {
             {submitting
               ? (checkingStock ? 'Checking stock…' : 'Placing Order…')
               : shippingLoading
-                ? 'Calculating shipping…'
+                ? 'Calculating…'
                 : total !== null
                   ? `Place Order — ${formatINR(total)}`
                   : 'Place Order'

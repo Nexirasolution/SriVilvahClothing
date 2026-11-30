@@ -275,12 +275,17 @@ export default function ProductForm({ initial, productId }) {
       shawlOptions: [],
       isBestSeller: false, isTopSeller: false, isActiveSeller: true, isFeatured: false, isActive: true,
       isReadyToShip: false,
+      gstType: 'default',
+      gstRate: '',
     };
     return {
       ...base,
       // Existing products saved before weight existed have 0 / undefined —
       // show the field empty so the admin is prompted to fill it in.
       weight: base.weight > 0 ? base.weight : '',
+      // Products saved before GST existed have no gstType — treat as "default".
+      gstType: base.gstType || 'default',
+      gstRate: base.gstRate > 0 ? base.gstRate : '',
       sizeChart: normalizeSizeChart(base.sizeChart),
       videos: base.videos || [],
       sleeveOptions: base.sleeveOptions || [],
@@ -458,12 +463,22 @@ export default function ProductForm({ initial, productId }) {
       return;
     }
 
+    if (
+      form.gstType === 'custom' &&
+      (form.gstRate === '' || Number(form.gstRate) < 0 || Number(form.gstRate) > 100)
+    ) {
+      toast.error('Enter a GST rate between 0 and 100');
+      return;
+    }
+
     setSaving(true);
     // Note: sku is intentionally omitted — it's auto-generated/managed server-side
     // based on the product's category (see /api/products and /api/products/[id]).
     const payload = {
       ...form,
       weight: Number(form.weight) || 0,
+      gstType: form.gstType || 'default',
+      gstRate: form.gstType === 'custom' ? Number(form.gstRate) || 0 : 0,
       sizeChart: form.sizeChart || [],
       videos: form.videos || [],
       sleeveOptions: form.sleeveOptions || [],
@@ -576,6 +591,44 @@ export default function ProductForm({ initial, productId }) {
               onBlur={(e) => (e.target.style.borderColor = LINE)}
             />
           </div>
+
+          {/* GST — Default uses Settings.defaultGstRate; Custom uses its own
+              rate; No GST charges nothing on this product. The customer sees
+              and pays GST on top of the product price. */}
+          <div>
+            <label style={labelStyle}>GST</label>
+            <select
+              style={inputStyle}
+              value={form.gstType || 'default'}
+              onChange={(e) => update('gstType', e.target.value)}
+              onFocus={(e) => (e.target.style.borderColor = PEACH)}
+              onBlur={(e) => (e.target.style.borderColor = LINE)}
+            >
+              <option value="default">Default (store GST rate)</option>
+              <option value="custom">Custom rate for this product</option>
+              <option value="none">No GST on this product</option>
+            </select>
+          </div>
+          {form.gstType === 'custom' ? (
+            <div>
+              <label style={labelStyle}>GST rate (%) *</label>
+              <input
+                type="number"
+                min="0"
+                max="100"
+                step="0.01"
+                placeholder="e.g. 5"
+                style={inputStyle}
+                value={form.gstRate ?? ''}
+                onChange={(e) => update('gstRate', e.target.value)}
+                onFocus={(e) => (e.target.style.borderColor = PEACH)}
+                onBlur={(e) => (e.target.style.borderColor = LINE)}
+              />
+            </div>
+          ) : (
+            <div />
+          )}
+
           <div>
             <label style={labelStyle}>Tags (comma separated)</label>
             <input
@@ -798,7 +851,7 @@ export default function ProductForm({ initial, productId }) {
                 onChange={(e) => updateVariant(vIdx, 'colorHex', e.target.value)}
               />
               <input
-                placeholder="Price ₹"
+                placeholder="Price ₹ (excl. GST)"
                 type="number"
                 style={inputStyle}
                 value={v.price}

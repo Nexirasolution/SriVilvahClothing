@@ -10,8 +10,9 @@ import { buildOrderItemsAndTotals, OrderError } from '@/lib/orderCalc';
 // even if the customer's browser never calls back, then creates the
 // Razorpay order for the verified total.
 //
-// Shipping is calculated from the cart's weight and the state in
-// shippingAddress.state (state-wise rates set by the admin in Settings).
+// The total = items − coupon discount + GST + shipping. GST uses each
+// product's own setting (default / custom / none); shipping is calculated
+// from the cart's weight and the state in shippingAddress.state.
 //
 // `expectedTotal` is the total the customer saw on the checkout page.
 // It is NOT used as the charge amount — only compared against the server
@@ -26,7 +27,7 @@ export async function POST(req) {
       return NextResponse.json({ error: 'Name and phone are required' }, { status: 400 });
     }
 
-    const { subtotal, discount, shippingFee, total } = await buildOrderItemsAndTotals(
+    const { subtotal, discount, gstAmount, shippingFee, total } = await buildOrderItemsAndTotals(
       items,
       couponCode,
       shippingAddress?.state
@@ -37,6 +38,7 @@ export async function POST(req) {
         state: shippingAddress?.state,
         subtotal,
         discount,
+        gstAmount,
         shippingFee,
         total,
         amountInPaise: Math.round(total * 100),
@@ -48,7 +50,7 @@ export async function POST(req) {
     if (expectedTotal !== undefined && expectedTotal !== null) {
       if (Math.abs(total - Number(expectedTotal)) > 1) {
         return NextResponse.json(
-          { error: 'Prices or shipping changed. Please review your total and try again.' },
+          { error: 'Prices, GST or shipping changed. Please review your total and try again.' },
           { status: 409 }
         );
       }
@@ -56,7 +58,7 @@ export async function POST(req) {
 
     // Razorpay minimum is ₹1 (100 paise). A tiny/zero total means pricing is broken.
     if (!Number.isFinite(total) || total < 1) {
-      console.error('Invalid order total computed:', { subtotal, discount, shippingFee, total });
+      console.error('Invalid order total computed:', { subtotal, discount, gstAmount, shippingFee, total });
       return NextResponse.json({ error: 'Could not calculate order total' }, { status: 500 });
     }
 
@@ -82,7 +84,7 @@ export async function POST(req) {
       couponCode: couponCode || ''
     });
 
-    return NextResponse.json({ order: rzpOrder, keyId: process.env.RAZORPAY_KEY_ID, total });
+    return NextResponse.json({ order: rzpOrder, keyId: process.env.RAZORPAY_KEY_ID, total, gstAmount });
   } catch (err) {
     if (err instanceof OrderError) {
       return NextResponse.json({ error: err.message }, { status: 400 });

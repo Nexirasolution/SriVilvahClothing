@@ -4,6 +4,7 @@ import Product from '@/models/Product';
 import Category from '@/models/Category';
 import slugify from 'slugify';
 import { requireAdmin } from '@/lib/apiAuth';
+import { cleanGstInput } from '@/lib/gst';
 
 // POST /api/products/bulk
 // body: {
@@ -13,7 +14,9 @@ import { requireAdmin } from '@/lib/apiAuth';
 //   images: [url, url, ...], tags,
 //   isReadyToShip, sizeChart: [url, url, ...],
 //   sleeveOptions: [ 'Full Sleeve' | 'Half Sleeve' | 'Elbow Sleeve' | 'Sleeveless', ... ],
-//   zipOptions: [ 'With Zip' | 'Without Zip', ... ]
+//   zipOptions: [ 'With Zip' | 'Without Zip', ... ],
+//   gstType: 'default' | 'custom' | 'none',
+//   gstRate (percent, used only when gstType is 'custom')
 // }
 // Creates ONE product per image.
 // - Title = auto-derived from the CATEGORY name + zero-padded number,
@@ -23,8 +26,8 @@ import { requireAdmin } from '@/lib/apiAuth';
 // - SKU = admin-typed short code + zero-padded number, e.g. "MT" -> MT001, MT002...
 //   (continues from the highest existing SKU with that code, globally,
 //   since SKU is a global-unique field)
-// - weight / isReadyToShip / sizeChart / sleeveOptions / zipOptions, if provided, are
-//   applied identically to every product created in this batch.
+// - weight / isReadyToShip / sizeChart / sleeveOptions / zipOptions / gst, if
+//   provided, are applied identically to every product created in this batch.
 //   weight is the per-piece shipping weight in grams and is required.
 //   sizeChart is optional — if omitted, the storefront falls back to the
 //   category's own size chart images. sleeveOptions/zipOptions are optional
@@ -52,6 +55,8 @@ export const POST = requireAdmin(async (req) => {
       sizeChart = [],
       sleeveOptions = [],
       zipOptions = [],
+      gstType = 'default',
+      gstRate = 0,
     } = body;
 
     if (!category) {
@@ -94,6 +99,9 @@ export const POST = requireAdmin(async (req) => {
     const zipOptionsClean = Array.isArray(zipOptions)
       ? zipOptions.filter((z) => ALLOWED_ZIP.includes(z))
       : [];
+
+    // GST: default | custom | none (rate 0–100, only kept for 'custom').
+    const gst = cleanGstInput({ gstType, gstRate });
 
     const cat = await Category.findById(category);
     if (!cat) return NextResponse.json({ error: 'Category not found' }, { status: 404 });
@@ -189,6 +197,7 @@ export const POST = requireAdmin(async (req) => {
           sizeChart: sizeChartImages,
           sleeveOptions: sleeveOptionsClean,
           zipOptions: zipOptionsClean,
+          ...gst,
         });
 
         created.push({ id: product._id, name: product.name, sku: product.sku });

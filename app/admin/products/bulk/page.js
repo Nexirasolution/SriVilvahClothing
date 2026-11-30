@@ -19,6 +19,11 @@ export default function BulkAddProductsPage() {
   const [compareAtPrice, setCompareAtPrice] = useState('');
   const [stockBySize, setStockBySize] = useState({}); // { S: 10, M: 10, ... }
 
+  // GST for every product in this batch:
+  //   default -> store-wide rate from Settings, custom -> gstRate below, none -> no GST
+  const [gstType, setGstType] = useState('default');
+  const [gstRate, setGstRate] = useState('');
+
   // Applies to every product created in this batch
   const [isReadyToShip, setIsReadyToShip] = useState(false);
 
@@ -146,6 +151,9 @@ export default function BulkAddProductsPage() {
     if (!skuPrefix.trim()) return toast.error('Enter a SKU code (e.g. MT)');
     if (!price || Number(price) <= 0) return toast.error('Enter a valid price');
     if (!weight || Number(weight) <= 0) return toast.error('Enter a valid weight in grams');
+    if (gstType === 'custom' && (gstRate === '' || Number(gstRate) < 0 || Number(gstRate) > 100)) {
+      return toast.error('Enter a GST rate between 0 and 100');
+    }
     if (files.length === 0) return toast.error('Add at least one image');
 
     // Combine predefined-size stock and manually-added sizes
@@ -191,6 +199,8 @@ export default function BulkAddProductsPage() {
           sizeChart,
           sleeveOptions,
           zipOptions,
+          gstType,
+          gstRate: gstType === 'custom' ? Number(gstRate) : 0,
         }),
       });
 
@@ -221,7 +231,7 @@ export default function BulkAddProductsPage() {
     <div className="max-w-3xl">
       <h1 className="font-display text-2xl font-bold text-brand-magenta mb-1">Bulk Add Products</h1>
       <p className="text-sm text-brand-ink/50 mb-6">
-        One category, description, fabric, and weight applied to every product. Each image you upload becomes
+        One category, description, fabric, weight, and GST setting applied to every product. Each image you upload becomes
         its own product — titles are generated automatically from the category, and SKUs from the code below.
         Pant/Shawl add-on options can be set afterward from each product's own edit page.
       </p>
@@ -273,6 +283,9 @@ export default function BulkAddProductsPage() {
               className="w-full px-3 py-2 text-sm rounded-lg border border-brand-ink/10 outline-none"
               required
             />
+            <p className="text-xs text-brand-ink/40 mt-1">
+              Price excluding GST — GST is added at checkout.
+            </p>
           </div>
           <div>
             <label className="block text-sm font-medium mb-1">Compare-at price (optional)</label>
@@ -309,6 +322,40 @@ export default function BulkAddProductsPage() {
               Used to calculate shipping. Applied to every product in this batch.
             </p>
           </div>
+        </div>
+
+        {/* GST — applies to every product in this batch */}
+        <div className="grid sm:grid-cols-2 gap-4">
+          <div>
+            <label className="block text-sm font-medium mb-1">GST (applies to every product in this batch)</label>
+            <select
+              value={gstType}
+              onChange={(e) => setGstType(e.target.value)}
+              className="w-full px-3 py-2 text-sm rounded-lg border border-brand-ink/10 outline-none"
+            >
+              <option value="default">Default (store GST rate)</option>
+              <option value="custom">Custom rate</option>
+              <option value="none">No GST</option>
+            </select>
+            <p className="text-xs text-brand-ink/40 mt-1">
+              "Default" uses the GST rate set in Store Settings.
+            </p>
+          </div>
+          {gstType === 'custom' && (
+            <div>
+              <label className="block text-sm font-medium mb-1">GST rate (%)</label>
+              <input
+                type="number"
+                min="0"
+                max="100"
+                step="0.01"
+                value={gstRate}
+                onChange={(e) => setGstRate(e.target.value)}
+                placeholder="e.g. 5"
+                className="w-full px-3 py-2 text-sm rounded-lg border border-brand-ink/10 outline-none"
+              />
+            </div>
+          )}
         </div>
 
         <div>

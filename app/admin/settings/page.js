@@ -38,14 +38,26 @@ export default function AdminSettingsPage() {
           footerNote: s.footerNote ?? 'Online sales only',
           phoneDisplay: s.phoneDisplay ?? '+91 99764 49441',
           email: s.email ?? 'vilvahclothing@gmail.com',
-          quickLinks: Array.isArray(s.quickLinks) ? s.quickLinks : DEFAULT_QUICK_LINKS
+          quickLinks: Array.isArray(s.quickLinks) ? s.quickLinks : DEFAULT_QUICK_LINKS,
+          defaultGstRate: s.defaultGstRate ?? 0
         });
       });
   }, []);
 
   async function submit(e) {
     e.preventDefault();
-    const res = await fetch('/api/admin/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(form) });
+
+    const gst = Number(form.defaultGstRate);
+    if (form.defaultGstRate === '' || !Number.isFinite(gst) || gst < 0 || gst > 100) {
+      toast.error('Default GST rate must be between 0 and 100');
+      return;
+    }
+
+    const res = await fetch('/api/admin/settings', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...form, defaultGstRate: gst })
+    });
     if (res.ok) toast.success('Settings saved');
     else toast.error('Could not save settings');
   }
@@ -171,6 +183,31 @@ export default function AdminSettingsPage() {
                 </div>
               ))}
             </div>
+          </div>
+        </div>
+
+        {/* ── GST ── store-wide default. Each product can override it with
+            its own rate or be marked "No GST" on the product form. GST is
+            added on top of the product price and paid by the customer. */}
+        <div className="border rounded-lg p-3 mt-2 space-y-2">
+          <p className="text-sm font-semibold">GST</p>
+          <div>
+            <label className="text-sm font-medium">Default GST rate (%)</label>
+            <input
+              type="number"
+              inputMode="decimal"
+              min="0"
+              max="100"
+              step="0.01"
+              className={inputCls}
+              value={form.defaultGstRate}
+              onChange={(e) => setForm({ ...form, defaultGstRate: e.target.value === '' ? '' : Number(e.target.value) })}
+            />
+            <p className="text-xs text-brand-ink/50 mt-1">
+              Added on top of the product price at checkout for every product set to "Default".
+              Each product can use its own rate or be set to "No GST" in the product form.
+              Set 0 to charge no GST by default.
+            </p>
           </div>
         </div>
 

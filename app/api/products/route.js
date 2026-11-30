@@ -7,6 +7,7 @@ import Category from '@/models/Category';
 import slugify from 'slugify';
 import { requireAdmin } from '@/lib/apiAuth';
 import { generateSku } from '@/lib/sku';
+import { cleanGstInput } from '@/lib/gst';
 
 // GET /api/products?category=slug&size=M&minPrice=0&maxPrice=2000&sort=newest&page=1&limit=20&flag=bestseller
 // Pass limit=all to skip pagination entirely and return every matching product.
@@ -155,10 +156,13 @@ export const POST = requireAdmin(async (req) => {
       ? Math.min(...body.variants.map((v) => v.price))
       : body.basePrice || 0;
 
+    // gstType / gstRate are sanitised (default | custom | none, 0–100).
     // body already carries sizeChart / isReadyToShip / sleeveOptions /
     // zipOptions / pantOptions / shawlOptions when the admin form sends
-    // them — no extra handling needed here, they're embedded subdocuments.
-    const product = await Product.create({ ...body, slug, sku, basePrice });
+    // them — they're embedded subdocuments.
+    const gst = cleanGstInput(body);
+
+    const product = await Product.create({ ...body, ...gst, slug, sku, basePrice });
     return NextResponse.json({ product }, { status: 201 });
   } catch (err) {
     console.error('POST /api/products error:', err);

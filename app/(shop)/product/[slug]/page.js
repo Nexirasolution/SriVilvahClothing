@@ -39,6 +39,20 @@ const BTN_SECONDARY =
 const MAIN_WIDTHS = [480, 720, 1080];
 const MAIN_SIZES = '(max-width: 640px) 100vw, 48vw';
 
+// Effective GST % for a product. Same rules as resolveGstRate in lib/gst.js,
+// duplicated here because that file imports server-only models.
+//   none -> 0, custom -> product's own rate, default -> store-wide rate.
+function effectiveGstRate(product, defaultRate) {
+  const clamp = (v) => {
+    const n = Number(v);
+    return Number.isFinite(n) ? Math.min(100, Math.max(0, n)) : 0;
+  };
+  const type = product?.gstType || 'default';
+  if (type === 'none') return 0;
+  if (type === 'custom') return clamp(product.gstRate);
+  return clamp(defaultRate);
+}
+
 // Loading skeleton — shows the page shape instantly instead of a spinner.
 function ProductSkeleton() {
   return (
@@ -138,6 +152,10 @@ export default function ProductPage() {
   const unitCompareAtPrice = activeVariant?.compareAtPrice > activeVariant?.price
     ? activeVariant.compareAtPrice + addonTotal
     : 0;
+
+  // GST — charged on top of unitPrice at checkout (shown here for transparency).
+  const gstRate = effectiveGstRate(product, data.defaultGstRate);
+  const gstPerUnit = Math.round(unitPrice * gstRate) / 100;
 
   function stockCap() {
     return getCombinedStock(activeVariant, activeSize, {
@@ -418,6 +436,15 @@ export default function ProductPage() {
               </p>
             )}
 
+            {/* GST — extra, added at checkout */}
+            {gstRate > 0 ? (
+              <p className="text-xs mt-1" style={{ color: GREY }}>
+                + {Number(gstRate)}% GST ({formatINR(gstPerUnit)}) extra, added at checkout
+              </p>
+            ) : product.gstType === 'none' ? (
+              <p className="text-xs mt-1" style={{ color: GREY }}>No GST on this product</p>
+            ) : null}
+
             {product.fabric && (
               <p className="hidden sm:block text-sm mt-3" style={{ color: GREY }}>
                 Fabric <span style={{ color: INK }}>— {product.fabric}</span>
@@ -547,11 +574,15 @@ export default function ProductPage() {
             <p className="text-base font-medium leading-none" style={{ color: NAVY }}>
               {formatINR(unitPrice)}
             </p>
-            {unitCompareAtPrice > unitPrice && (
+            {unitCompareAtPrice > unitPrice ? (
               <p className="text-[11px] line-through leading-none mt-1" style={{ color: NEUTRAL }}>
                 {formatINR(unitCompareAtPrice)}
               </p>
-            )}
+            ) : gstRate > 0 ? (
+              <p className="text-[11px] leading-none mt-1" style={{ color: NEUTRAL }}>
+                + {Number(gstRate)}% GST
+              </p>
+            ) : null}
           </div>
           <button
             onClick={handleAddToCart}

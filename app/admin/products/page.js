@@ -30,6 +30,7 @@ export default function AdminProductsPage() {
   const [products, setProducts] = useState([]);
   const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [defaultGstRate, setDefaultGstRate] = useState(0);
 
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
@@ -50,6 +51,10 @@ export default function AdminProductsPage() {
   useEffect(() => {
     load();
     fetch('/api/categories').then((r) => r.json()).then((d) => setCategories(d.categories || []));
+    fetch('/api/admin/settings')
+      .then((r) => r.json())
+      .then((d) => setDefaultGstRate(Number(d.settings?.defaultGstRate) || 0))
+      .catch(() => {});
   }, []);
 
   // Go back to page 1 whenever the result set changes shape
@@ -64,6 +69,14 @@ export default function AdminProductsPage() {
       toast.success('Product deleted');
       load();
     } else toast.error('Failed to delete');
+  }
+
+  // "5%" (custom) / "Default (5%)" / "No GST"
+  function gstLabel(p) {
+    const type = p.gstType || 'default';
+    if (type === 'none') return 'No GST';
+    if (type === 'custom') return `${Number(p.gstRate) || 0}%`;
+    return `Default (${defaultGstRate}%)`;
   }
 
   const filtered = useMemo(() => {
@@ -179,6 +192,7 @@ export default function AdminProductsPage() {
                 <th className="p-3">SKU</th>
                 <th className="p-3">Category</th>
                 <th className="p-3">Price</th>
+                <th className="p-3">GST</th>
                 <th className="p-3">Variants</th>
                 <th className="p-3">Status</th>
                 <th className="p-3"></th>
@@ -193,6 +207,7 @@ export default function AdminProductsPage() {
                   </td>
                   <td className="p-3 text-brand-ink/60">{p.category?.name}</td>
                   <td className="p-3">{formatINR(p.basePrice)}</td>
+                  <td className="p-3 text-brand-ink/60 whitespace-nowrap">{gstLabel(p)}</td>
                   <td className="p-3">{p.variants?.length}</td>
                   <td className="p-3">
                     <span className={`px-2 py-1 rounded-full text-xs ${p.isActive ? 'bg-brand-green/15 text-brand-deepgreen' : 'bg-brand-ink/10 text-brand-ink/50'}`}>

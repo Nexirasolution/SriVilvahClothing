@@ -8,9 +8,8 @@ import { requireAdmin } from '@/lib/apiAuth';
 import { calculateShipping } from '@/lib/shipping';
 import { getCartWeightGrams } from '@/lib/cartWeight';
 import { INDIAN_STATES } from '@/lib/indianStates';
+import { clampRate, getCartGst } from '@/lib/gst';
 
-// Keep only valid, de-duplicated state rules with non-negative numbers, so a
-// bad/stale client can't store junk that silently breaks shipping.
 function cleanStateShipping(list) {
   if (!Array.isArray(list)) return [];
   const allowed = new Map(INDIAN_STATES.map((s) => [s.toLowerCase(), s]));
@@ -29,8 +28,6 @@ function cleanStateShipping(list) {
   return out;
 }
 
-// Footer quick links end up in public <a> tags, so only allow safe schemes
-// (relative path, http(s), mailto, tel). `javascript:` etc. are dropped.
 function cleanQuickLinks(list) {
   if (!Array.isArray(list)) return [];
   return list
@@ -55,28 +52,27 @@ export const PUT = requireAdmin(async (req) => {
   const update = { ...body };
   if ('stateShipping' in body) update.stateShipping = cleanStateShipping(body.stateShipping);
   if ('quickLinks' in body) update.quickLinks = cleanQuickLinks(body.quickLinks);
+  if ('defaultGstRate' in body) update.defaultGstRate = clampRate(body.defaultGstRate);
   const settings = await Settings.findOneAndUpdate({ key: 'global' }, update, { new: true, upsert: true });
   revalidatePath('/', 'layout'); // footer lives in the layout
   return NextResponse.json({ settings });
 });
 
-// POST /api/admin/settings — used by checkout to calculate shipping.
-// Body: { subtotal, totalQty, state, items: [{ productId, qty, isCombo, comboId }] }
-//   subtotal — cart subtotal in ₹ (after discount), used only to check the
+// POST /api/admin/settings — used by checkout to calculate shipping + GST.
+// Body: { subtotal, totalQty, state, discount, items: [{ productId, variantId,
+//         qty, isCombo, comboId, pantOption, shawlOption }] }
+//   subtotal — cart subtotal in ₹ (after discount); only used for the
 //              free-shipping threshold.
-//   items    — cart lines; the server looks up each product's own weight
-//              (grams) to compute the order's total weight.
-//   state    — customer's state; selects the admin's state-wise rate
-//              (global rates are used if no rule exists for it).
-//   totalQty — fallback only: if `items` is missing, weight is estimated as
-//              totalQty × Settings.weightPerPiece.
+//   discount — coupon discount in ₹; GST is charged on the discounted amount.
+//   items    — cart lines; the server looks up weights, prices and GST rates.
 //
-// The calculation lives in lib/shipping.js and is shared with
-// buildOrderItemsAndTotals, so the checkout page and the Razorpay amount
-// always agree.
+// Returns { shippingCost, freeShippingAbove, gstAmount, gstLines }.
+// gstLines is index-aligned with `items` ({ gstRate, gstAmount } per line).
+// Shipping/GST logic is shared with buildOrderItemsAndTotals, so the checkout
+// page and the Razorpay amount always agree.
 export async function POST(req) {
   try {
-    const { subtotal, totalQty, items, state } = await req.json();
+    const { subtotal, totalQty, items, state, discount } = await req.json();
 
     await dbConnect();
     const settings = await Settings.findOne({ key: 'global' }).lean();
@@ -88,9 +84,15 @@ export async function POST(req) {
       ? await getCartWeightGrams(items, Number(settings.weightPerPiece) || 0)
       : undefined;
 
-    return NextResponse.json(
-      calculateShipping(settings, { subtotal, totalQty, totalWeightGrams, state })
-    );
+    const gst = Array.isArray(items)
+      ? await getCartGst(items, clampRate(settings.defaultGstRate), Number(discount) || 0)
+      : { gstAmount: 0, lines: [] };
+
+    return NextResponse.json({
+      ...calculateShipping(settings, { subtotal, totalQty, totalWeightGrams, state }),
+      gstAmount: gst.gstAmount,
+      gstLines: gst.lines
+    });
   } catch (err) {
     console.error('Shipping calculate error:', err);
     return NextResponse.json({ error: 'Could not calculate shipping' }, { status: 500 });

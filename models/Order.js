@@ -17,6 +17,7 @@ const OrderItemSchema = new mongoose.Schema(
   {
     product: { type: mongoose.Schema.Types.ObjectId, ref: 'Product' },
     comboId: { type: mongoose.Schema.Types.ObjectId, ref: 'Combo', default: null },
+    isCombo: { type: Boolean, default: false },
     name: String,
     sku: { type: String, default: '' },
     image: String,
@@ -27,8 +28,12 @@ const OrderItemSchema = new mongoose.Schema(
     // null when the customer picked "None" (no pant / no shawl)
     pantOption: { type: AddonSelectionSchema, default: null },
     shawlOption: { type: AddonSelectionSchema, default: null },
-    price: Number, // unit price INCLUDING pant/shawl add-on prices
-    qty: Number
+    price: Number, // unit price INCLUDING pant/shawl add-on prices, EXCLUDING GST
+    qty: Number,
+    // GST snapshot for this line (charged on top of price × qty, after the
+    // line's share of any coupon discount).
+    gstRate: { type: Number, default: 0 }, // %
+    gstAmount: { type: Number, default: 0 } // ₹ for the whole line
   },
   { _id: false }
 );
@@ -50,11 +55,12 @@ const OrderSchema = new mongoose.Schema(
       pincode: String,
       landmark: String
     },
-    subtotal: Number,
+    subtotal: Number, // before discount and GST
     discount: { type: Number, default: 0 },
     couponCode: { type: String, default: '' },
+    gstAmount: { type: Number, default: 0 }, // total GST across all lines
     shippingFee: { type: Number, default: 0 },
-    total: Number,
+    total: Number, // subtotal − discount + GST + shipping (rounded)
     paymentMethod: { type: String, enum: ['razorpay', 'cod'], default: 'razorpay' },
     paymentStatus: { type: String, enum: ['pending', 'paid', 'failed', 'refunded'], default: 'pending' },
     // unique + sparse: COD orders have no razorpayOrderId (many nulls allowed),

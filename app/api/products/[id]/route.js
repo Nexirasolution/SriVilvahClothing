@@ -3,7 +3,9 @@ import mongoose from 'mongoose';
 import { dbConnect } from '@/lib/mongodb';
 import Product from '@/models/Product';
 import Review from '@/models/Review';
+import Settings from '@/models/Settings';
 import { requireAdmin } from '@/lib/apiAuth';
+import { cleanGstInput, clampRate } from '@/lib/gst';
 
 function getFilter(id) {
   return mongoose.isValidObjectId(id) ? { _id: id } : { slug: id };
@@ -14,8 +16,7 @@ export async function GET(req, { params }) {
 
   // Added `sizeChart` to the category populate — the product detail page
   // falls back to product.category.sizeChart when the product itself has
-  // no size chart of its own. Without this field selected here, that
-  // fallback is always undefined even if the category has one saved.
+  // no size chart of its own.
   const product = await Product.findOne({
     ...getFilter(params.id),
     isActive: true,
@@ -31,10 +32,14 @@ export async function GET(req, { params }) {
     isActive: true,
   })
     .limit(8)
-    .select('name slug basePrice variants rating')
+    .select('name slug basePrice variants rating gstType gstRate')
     .populate('category', 'name slug type sizeChart'); // kept consistent, though ProductCard doesn't use it today
 
-  return NextResponse.json({ product, reviews, related });
+  // Store-wide GST rate, so the product page can resolve "Default" products.
+  const settings = await Settings.findOne({ key: 'global' }).select('defaultGstRate').lean();
+  const defaultGstRate = clampRate(settings?.defaultGstRate);
+
+  return NextResponse.json({ product, reviews, related, defaultGstRate });
 }
 
 export const PUT = requireAdmin(async (req, { params }) => {
@@ -53,11 +58,14 @@ export const PUT = requireAdmin(async (req, { params }) => {
     body.basePrice = Math.min(...body.variants.map((v) => v.price));
   }
 
-  // body already carries sizeChart / isReadyToShip / sleeveOptions /
-  // zipOptions / pantOptions / shawlOptions when the admin form sends them
-  // — findOneAndUpdate persists whatever fields are present on body, so no
-  // extra handling is required here as long as the Product schema
-  // (models/Product.js) actually defines these paths.
+  // Sanitise GST only when the form sent it, so other partial updates
+  // never reset a product's GST setting.
+  if ('gstType' in body || 'gstRate' in body) {
+    Object.assign(body, cleanGstInput(body));
+  }
+
+  // findOneAndUpdate persists whatever fields are present on body, as long
+  // as the Product schema (models/Product.js) defines these paths.
   const product = await Product.findOneAndUpdate(getFilter(params.id), body, { new: true });
   if (!product) return NextResponse.json({ error: 'Product not found' }, { status: 404 });
 

@@ -127,6 +127,9 @@ export default function CartPage() {
         <span className="text-sm" style={{ color: INK_SOFT }}>Subtotal</span>
         <span className="text-lg" style={{ color: NAVY, fontFamily: FONT_SERIF }}>{formatINR(subtotal)}</span>
       </div>
+      <p className="text-xs mt-1 text-right" style={{ color: INK_SOFT }}>
+        Prices exclude GST. Applicable GST and shipping are added at checkout.
+      </p>
 
       {/* Checkout CTA */}
       <Link
