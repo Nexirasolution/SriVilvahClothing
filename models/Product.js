@@ -46,6 +46,15 @@ const ProductSchema = new mongoose.Schema(
     // for shipping. 0 = not set → falls back to Settings.weightPerPiece.
     weight: { type: Number, default: 0, min: 0 },
 
+    // GST handling for this product:
+    //   'default' -> use Settings.defaultGstRate
+    //   'custom'  -> use this product's own gstRate
+    //   'none'    -> no GST charged on this product
+    // These MUST be declared here — Mongoose strict mode silently drops
+    // any field that isn't in the schema.
+    gstType: { type: String, enum: ['default', 'custom', 'none'], default: 'default' },
+    gstRate: { type: Number, default: 0, min: 0, max: 100 },
+
     tags: [{ type: String }],
     variants: [VariantSchema],
 
